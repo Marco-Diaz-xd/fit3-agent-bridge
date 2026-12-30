@@ -1,0 +1,15 @@
+[Unit]
+Description=fit3-agent-bridge local HTTP backend
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/fit3-agent-bridge
+ExecStart=/usr/bin/python3 %h/fit3-agent-bridge/server/agent_watch_server.py --config %h/fit3-agent-bridge/config/config.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

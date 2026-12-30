@@ -1,0 +1,19 @@
+fit3-agent-bridge
+Copyright 2026 fit3-agent-bridge contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+Interoperability references & credits:
+- yksen/fit3-toolkit (Apache License 2.0): .f3x format, freestanding LVGL ui.h,
+  firmware symbol mappings for Samsung Galaxy Fit3 (SM-R390, R390XXU0AZA3).
+- yuriyurin/Fit3-App: public protocol research on Galaxy Fit3 BLE GATT SAP
+  framing and NotificationListenerService forwarding.
+
+Disclaimer:
+- This repository contains NO Samsung firmware, NO proprietary fonts/images,
+  NO third-party copyrighted game artwork, and NO personal tokens or configs.
+- Galaxy Fit3 and Samsung are trademarks of their respective owners.
+- .f3x apps execute native Cortex-M4 code without a sandbox. Audit source before
+  compiling or installing. Use at your own risk.

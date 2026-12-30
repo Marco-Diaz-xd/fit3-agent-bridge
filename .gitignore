@@ -1,0 +1,34 @@
+# Build artifacts
+build/
+*.f3x
+*.apk
+*.apk.idsig
+*.o
+*.elf
+*.bin
+*.dex
+*.class
+
+# Local secrets & runtime configs
+config/config.json
+*.keystore
+*.jks
+*.env
+.env
+token
+*.token
+*.sav
+*.log
+
+# Local generated/private assets
+watch-app/brand_local.h
+watch-app/assets_local/
+local/
+
+# Python / OS / Editor
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+*.swp
+*~
