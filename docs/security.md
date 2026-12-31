@@ -14,10 +14,12 @@ Read this before installing anything on your watch or exposing the backend serve
 - By default, `res/xml/network_security_config.xml` **blocks cleartext HTTP** except for `127.0.0.1` and `localhost`. Use **HTTPS** (reverse proxy, Tailscale Funnel, or Cloudflare Tunnel) for remote access. If testing on a trusted home LAN over HTTP, add only that single LAN IP to `network_security_config.xml`.
 
 ## Server Risks
-- **No arbitrary shell execution:** `agent_watch_server.py` accepts only allowlisted uppercase commands (`PING`, `BAT`, `STATUS`, configured `ops` keys) and `ASK:<1..44 printable ASCII chars>`.
-- **Network binding:** refuses wildcard binds (`0.0.0.0` / `::`). Always combine explicit interface binding, `allowed_cidrs`, and a random Bearer token (`chmod 600`).
-- **LLM prompt boundary:** `ASK:` wraps user input inside `<question>...</question>` and bounds both request rate and upstream HTTP response size (`max_upstream_bytes`). Do not connect the `ASK:` endpoint to an agent with unrestricted tool execution!
-- **Secrets:** never commit `config/config.json`, `token`, `.env`, `*.keystore`, or `*.apk.idsig`.
+- **Allowlisted commands & agent permissions:** `/cmd` accepts only `PING`, `BAT`, `STATUS`, configured `ops` keys, `ASK:<1..44 printable ASCII chars>`, `APPROVE:<1..9999>`, and `DENY:<1..9999>`. However, enabling the `webhook` or `cli` adapter **delegates real execution** to the agent you configure — connect a **restricted** agent profile and require wrist approvals for sensitive actions.
+- **Least-privilege tokens:** the primary Bearer token (`chmod 600`) can call all endpoints. An optional `agent.callback_token_env` (`>= 24` chars) is scoped strictly to `/alerts`, `/jobs/*`, and `/approvals/*` and is **rejected (`401`)** on `/cmd` and `/alerts/test`.
+- **SSRF & callback safety:** caller-supplied callback URLs in HTTP request bodies are ignored. Outbound webhook, decision, and LLM URLs come strictly from `config/config.json`, reject embedded URL credentials, block unspecified/multicast/link-local metadata targets (`169.254.0.0/16`, `fe80::/10`, `0.0.0.0/8`) both literally and after DNS resolution, **disable HTTP redirects (`301/302/307/308`)**, and require `decision_url` to share the same `(scheme, host, port)` origin as `webhook.url`. (Keep outbound URLs admin-controlled; socket-level IP pinning against microsecond DNS rebinding is out of scope for stdlib `urllib`.)
+- **CLI runner safety:** `cli` uses `subprocess.run(argv, shell=False)` with bounded timeout and stdout reads. `prompt_mode: "stdin"` is the default; in `"arg"` mode, prompts starting with `'-'` are rejected unless `'--'` precedes `"{prompt}"`.
+- **Network binding & DoS bounds:** refuses wildcard binds (`0.0.0.0` / `::`), enforces CIDR allowlist, uses a bounded `ThreadPoolExecutor` (`1..4` workers), `max_pending_jobs` cap, per-job `job_ttl_sec` deadline (default `300 s`, expiring abandoned `202` jobs), non-evicting active/pending queues, rate limits, and capped request bodies (`256 B` on `/cmd`, `4096 B` on agent endpoints) and upstream responses.
+- **Secrets & state:** never commit `config/config.json`, `token`, `state.json`, `.env`, `*.keystore`, or `*.apk.idsig`.
 
 ## Legal & Assets
 - No Samsung firmware, proprietary fonts, or copyrighted third-party game art are distributed here.

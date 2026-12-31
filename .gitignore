@@ -17,6 +17,8 @@ config/config.json
 .env
 token
 *.token
+state.json
+*.state.json
 *.sav
 *.log
 

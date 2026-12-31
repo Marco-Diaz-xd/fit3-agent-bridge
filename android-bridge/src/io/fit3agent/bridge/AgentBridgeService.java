@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -31,7 +32,11 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -60,9 +65,13 @@ public final class AgentBridgeService extends Service {
     private static final String CH_ALERT_ID = "agent_alerts";
     private static final int NOTIF_ID = 731;
     private static final int ALERT_NOTIF_BASE = 800;
+    private static final int APPROVAL_NOTIF_BASE = 1824;
     private static final long MIN_WRITE_GAP_MS = 160L;
     private static final long WRITE_STUCK_MS = 2000L;
     private static final long ALERT_POLL_MS = 60000L;
+    private static final long ALERT_FAST_POLL_MS = 3000L;
+    private static final long ALERT_FAST_WINDOW_MS = 180000L;
+    private static final int SETTLED_JOB_IDS_CAP = 64;
     private static final long ALERT_FIRST_DELAY_MS = 5000L;
     private static final int WRITE_QUEUE_MAX = 24;
     private static final int MAX_HTTP_BODY_CHARS = 16384;
@@ -90,10 +99,13 @@ public final class AgentBridgeService extends Service {
     private boolean hasWatchSeq = false;
     private int lastWatchSeq = 0;
     private boolean alertPollInFlight = false;
+    private final Set<Integer> pendingJobIds = new HashSet<>(); // Main thread only.
+    private final LinkedHashSet<Integer> settledJobIds = new LinkedHashSet<>(); // Main thread only.
+    private long fastPollUntilMs = 0L; // Main thread only.
 
     private final Runnable drainRunnable = this::drainWriteQueue;
     private final Runnable alertPollRunnable = () -> {
-        scheduleAlertPoll(ALERT_POLL_MS);
+        scheduleAlertPoll(nextAlertPollDelayMs());
         triggerAlertPoll();
     };
     private final Runnable stuckRunnable = () -> {
@@ -191,15 +203,15 @@ public final class AgentBridgeService extends Service {
                 .build();
     }
 
-    private void postAlertNotification(int alertId, String text) {
+    private void postAlertNotification(int notifId, String title, String text) {
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm == null) return;
             Intent i = new Intent(this, MainActivity.class);
             PendingIntent pi = PendingIntent.getActivity(
-                    this, alertId & 0x3FF, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    this, notifId, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new Notification.Builder(this, CH_ALERT_ID)
-                    .setContentTitle("Agent Alert")
+                    .setContentTitle(title)
                     .setContentText(text)
                     .setStyle(new Notification.BigTextStyle().bigText(text))
                     .setSmallIcon(android.R.drawable.stat_sys_warning)
@@ -210,8 +222,8 @@ public final class AgentBridgeService extends Service {
                     .setWhen(System.currentTimeMillis())
                     .setShowWhen(true)
                     .build();
-            nm.notify(ALERT_NOTIF_BASE + (alertId & 0x3FF), n);
-            BridgeState.log("NOTIF alert #" + alertId + " posted");
+            nm.notify(notifId, n);
+            BridgeState.log("NOTIF id=" + notifId + " posted (" + title + ")");
         } catch (SecurityException se) {
             BridgeState.log("NOTIF denied: " + se.getMessage());
         } catch (Throwable t) {
@@ -232,6 +244,9 @@ public final class AgentBridgeService extends Service {
         writeChar = null;
         writeInFlight = false;
         writeBusyRetries = 0;
+        pendingJobIds.clear();
+        settledJobIds.clear();
+        fastPollUntilMs = 0L;
         writeQueue.clear();
         if (gatt != null) {
             try { gatt.disconnect(); } catch (Throwable ignored) {}
@@ -307,6 +322,9 @@ public final class AgentBridgeService extends Service {
                     svcRef.writeChar = null;
                     svcRef.writeInFlight = false;
                     svcRef.writeBusyRetries = 0;
+                    svcRef.pendingJobIds.clear();
+                    svcRef.settledJobIds.clear();
+                    svcRef.fastPollUntilMs = 0L;
                     svcRef.writeQueue.clear();
                     BridgeState.setBleStatus("WAITING");
                     BridgeState.log("BLE disconnected (status=" + status + "), auto-reconnect on");
@@ -458,6 +476,41 @@ public final class AgentBridgeService extends Service {
         cmdExec.execute(() -> enqueueFaMulti('r', callServer(cmd)));
     }
 
+    private long nextAlertPollDelayMs() {
+        long now = SystemClock.elapsedRealtime();
+        if (!pendingJobIds.isEmpty() && now < fastPollUntilMs) {
+            return ALERT_FAST_POLL_MS;
+        }
+        pendingJobIds.clear();
+        fastPollUntilMs = 0L;
+        return ALERT_POLL_MS;
+    }
+
+    private void onAsyncJobQueued(int jobId) {
+        if (jobId <= 0 || settledJobIds.contains(jobId)) return;
+        pendingJobIds.add(jobId);
+        fastPollUntilMs = SystemClock.elapsedRealtime() + ALERT_FAST_WINDOW_MS;
+        scheduleAlertPoll(ALERT_FAST_POLL_MS);
+    }
+
+    private void onAsyncJobSettled(List<Integer> jobIds) {
+        if (jobIds == null || jobIds.isEmpty()) return;
+        for (int jobId : jobIds) {
+            if (jobId <= 0) continue;
+            settledJobIds.add(jobId);
+            while (settledJobIds.size() > SETTLED_JOB_IDS_CAP) {
+                Iterator<Integer> it = settledJobIds.iterator();
+                it.next();
+                it.remove();
+            }
+            pendingJobIds.remove(jobId);
+        }
+        if (pendingJobIds.isEmpty()) {
+            fastPollUntilMs = 0L;
+            scheduleAlertPoll(ALERT_POLL_MS);
+        }
+    }
+
     private void scheduleAlertPoll(long delayMs) {
         main.removeCallbacks(alertPollRunnable);
         if (ready) main.postDelayed(alertPollRunnable, delayMs);
@@ -536,21 +589,43 @@ public final class AgentBridgeService extends Service {
             }
             JSONArray arr = obj.optJSONArray("alerts");
             int maxDelivered = afterId;
+            List<Integer> settledIds = new java.util.ArrayList<>();
             if (arr != null) {
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject item = arr.optJSONObject(i);
                     if (item == null) continue;
                     int id = item.optInt("id", 0);
-                    String text = AgentProto.sanitizeAscii(item.optString("text", ""), AgentProto.MSG_MAX);
-                    if (id > afterId && !text.isEmpty()) {
-                        BridgeState.log("PUSH alert #" + id + ": " + text);
-                        postAlertNotification(id, text);
-                        if (ready) enqueueFaMulti('p', text);
+                    String kind = item.optString("kind", "alert");
+                    int apvId = item.optInt("approval_id", 0);
+                    int jobId = (item.has("job_id") && !item.isNull("job_id")) ? item.optInt("job_id", 0) : 0;
+                    String rawText = AgentProto.sanitizeAscii(item.optString("text", ""), AgentProto.MSG_MAX);
+                    if (id > afterId && !rawText.isEmpty()) {
+                        if ("approval".equals(kind) && apvId >= 1 && apvId <= AgentProto.APPROVAL_ID_MAX) {
+                            String pfx = "APV#" + apvId + ":";
+                            String wire = rawText.startsWith(pfx)
+                                    ? rawText
+                                    : AgentProto.sanitizeAscii(pfx + rawText, AgentProto.MSG_MAX);
+                            String summary = wire.substring(pfx.length());
+                            BridgeState.log("PUSH approval #" + apvId + ": " + summary);
+                            postAlertNotification(APPROVAL_NOTIF_BASE + (apvId & 0x3FF), "Approval #" + apvId, summary);
+                            if (ready) enqueueFaMulti('p', wire);
+                            if (jobId > 0) settledIds.add(jobId);
+                        } else {
+                            BridgeState.log("PUSH " + kind + " #" + id + ": " + rawText);
+                            String title = "job_reply".equals(kind) ? "Agent Reply" : "Agent Alert";
+                            postAlertNotification(ALERT_NOTIF_BASE + (id & 0x3FF), title, rawText);
+                            if (ready) enqueueFaMulti('p', rawText);
+                            if ("job_reply".equals(kind) && jobId > 0) settledIds.add(jobId);
+                        }
                         if (id > maxDelivered) maxDelivered = id;
                     }
                 }
             }
             if (maxDelivered > afterId) BridgeConfig.setLastAlertId(this, maxDelivered);
+            if (!settledIds.isEmpty()) {
+                final List<Integer> doneIds = settledIds;
+                main.post(() -> onAsyncJobSettled(doneIds));
+            }
         } catch (Exception e) {
             BridgeState.log("Alerts err: " + e.getClass().getSimpleName());
         } finally {
@@ -584,9 +659,20 @@ public final class AgentBridgeService extends Service {
             String resp = readAll(is);
             if (code != 200) {
                 BridgeState.log("Server HTTP " + code);
+                try {
+                    JSONObject errObj = new JSONObject(resp);
+                    String er = AgentProto.sanitizeAscii(errObj.optString("reply", ""), AgentProto.MSG_MAX);
+                    if (!er.isEmpty()) return er;
+                } catch (Exception ignored) {}
                 return "SRV ERR HTTP" + code;
             }
             JSONObject obj = new JSONObject(resp);
+            if (obj.optBoolean("async", false)) {
+                final int queuedJobId = obj.optInt("job_id", 0);
+                if (queuedJobId > 0) {
+                    main.post(() -> onAsyncJobQueued(queuedJobId));
+                }
+            }
             String reply = AgentProto.sanitizeAscii(obj.optString("reply", "OK"), AgentProto.MSG_MAX);
             BridgeState.log("Server -> " + reply);
             return reply;

@@ -26,7 +26,8 @@
 #define FA_SCR_OPS          2
 #define FA_SCR_MSG          3
 #define FA_SCR_KBD          4
-#define FA_SCR_SPLASH       5
+#define FA_SCR_APV          5
+#define FA_SCR_SPLASH       6
 
 #define FA_TICK_MS          50u                      /* 20 Hz UI anim / haptics */
 #define FA_POLL_MS          100u                     /* 10 Hz BT heap scan throttle */
@@ -109,6 +110,7 @@ typedef struct {
     u8  tx_len;
     u8  has_alert;
     u8  alert_flash;
+    u8  has_apv;
     u8  kb_len;
     u8  kb_shift;
     u8  kb_sym;
@@ -131,6 +133,8 @@ typedef struct {
     u32 splash_t;
     u32 last_poll_t;
     u32 flash_t;
+    u32 apv_id;
+    u32 apv_shown_t;
     FaT9 t9;
     FaVib vib;
     FaReasm reasm_r;
@@ -139,6 +143,7 @@ typedef struct {
     char status_txt[FA_STATUS_CAP];
     char tw_disp[FA_STATUS_CAP];
     char last_alert[FA_STATUS_CAP];
+    char apv_txt[FA_STATUS_CAP];
     char kb_buf[FA_KB_MAX + 2];
     char t_link[TXT_MAX];
     char t_info[TXT_MAX];
@@ -149,16 +154,17 @@ typedef struct {
     lv_obj_t *root, *card, *eye_ring, *img_head;
     lv_obj_t *pulse_track, *pulse_pill;
     lv_obj_t *ov_splash, *sp_ring_a, *sp_ring_b, *sp_img, *sp_bar, *sp_pill;
-    lv_obj_t *ov_notis, *ov_ops, *ov_msg, *ov_kbd;
+    lv_obj_t *ov_notis, *ov_ops, *ov_msg, *ov_kbd, *ov_apv;
     lv_obj_t *l_link, *l_status, *l_info, *dot_link;
     lv_obj_t *l_noti[FA_NOTIS_SHOW];
-    lv_obj_t *l_msg, *l_msg_hdr;
+    lv_obj_t *l_msg, *l_msg_hdr, *l_apv_txt;
     lv_obj_t *l_kb_txt, *l_kb_cnt, *l_kb_mode, *kb_pad;
     lv_obj_t *flash_obj;
     lv_obj_t *b_status, *b_bat, *b_ask, *b_ops, *b_notis;
     lv_obj_t *b_noti_back;
     lv_obj_t *b_op1, *b_op2, *b_ping, *b_alert, *b_op3, *b_ops_back;
     lv_obj_t *b_msg_back, *b_kb_back, *b_kb_mode, *b_kb_send;
+    lv_obj_t *b_apv_yes, *b_apv_no, *b_apv_back;
     lv_timer_t *timer;
 } AgentState;
 
@@ -326,6 +332,7 @@ static void fa_render(AgentState *s) {
     fa_show_ov(s->ov_ops, s->scr == FA_SCR_OPS);
     fa_show_ov(s->ov_msg, s->scr == FA_SCR_MSG);
     fa_show_ov(s->ov_kbd, s->scr == FA_SCR_KBD);
+    fa_show_ov(s->ov_apv, s->scr == FA_SCR_APV);
 }
 
 static void fa_open_msg(AgentState *s, const char *hdr, const char *body) {
@@ -348,10 +355,10 @@ static void fa_send_ack(u16 seq) {
     }
 }
 
-static void fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
+static int fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
     if (s->await_ack || s->await_reply) {
         fa_vib(s, FA_VIB_ERR);
-        return;
+        return 0;
     }
     s->linked = (u8)(fa_phone_linked() ? 1 : 0);
     s->alert_flash = 0;
@@ -361,14 +368,14 @@ static void fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
         fa_set_str(s, FA_NO_LINK_HINT);
         fa_vib(s, FA_VIB_ERR);
         fa_render(s);
-        return;
+        return 0;
     }
     if (!cmd) {
         s->err_flash = 1;
         fa_set_str(s, "Empty cmd");
         fa_vib(s, FA_VIB_ERR);
         fa_render(s);
-        return;
+        return 0;
     }
     u32 clen = 0;
     while (cmd[clen] && clen <= FA_CHUNK_MAX) clen++;
@@ -377,7 +384,7 @@ static void fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
         fa_set_str(s, clen == 0u ? "Empty cmd" : "Cmd too long");
         fa_vib(s, FA_VIB_ERR);
         fa_render(s);
-        return;
+        return 0;
     }
     FaFrame f;
     fill8(&f, 0, sizeof f);
@@ -394,7 +401,7 @@ static void fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
         fa_set_str(s, "Encode error");
         fa_vib(s, FA_VIB_ERR);
         fa_render(s);
-        return;
+        return 0;
     }
     s->tx_buf[n] = 0;
     s->tx_len = (u8)n;
@@ -413,6 +420,7 @@ static void fa_send_cmd(AgentState *s, u8 cmd_id, const char *cmd, u8 is_ask) {
     fa_send_reply(FA_SEQ_ID_RESERVED, (const char *)s->tx_buf, (u32)n);
     fa_vib(s, FA_VIB_SEND);
     fa_render(s);
+    return 1;
 }
 
 static void fa_kb_click(lv_event_t *e);
@@ -667,12 +675,30 @@ static void fa_poll_bt_heap(AgentState *s, u32 now) {
             s->alert_flash = 1;
             s->err_flash = 0;
             s->alert_wake_t = now;
+            u32 aid = 0u;
+            const char *apv_sum = 0;
+            int is_apv = fa_parse_approval(s->last_alert, &aid, &apv_sum);
             fa_vib(s, FA_VIB_ALERT);
-            if (s->scr == FA_SCR_MSG) {
+            if (is_apv) {
+                /* Never replace an un-decided approval under the user's finger. */
+                if (!s->has_apv || s->apv_id == aid) {
+                    fa_copy_ascii(s->apv_txt, sizeof(s->apv_txt), s->reasm_p.buf, s->reasm_p.tot);
+                    s->apv_id = aid;
+                    s->has_apv = 1;
+                    lv_label_set_text(s->l_apv_txt, s->apv_txt);
+                    if (s->scr != FA_SCR_KBD && s->scr != FA_SCR_SPLASH && s->scr != FA_SCR_APV) {
+                        s->tw_active = 0;
+                        s->scr = FA_SCR_APV;
+                        s->apv_shown_t = now;
+                    } else if (s->scr != FA_SCR_APV) {
+                        fa_start_typewriter(s);
+                    }
+                }
+            } else if (s->scr == FA_SCR_MSG) {
                 s->tw_active = 0;
                 lv_label_set_text(s->l_msg_hdr, "ALERT");
                 lv_label_set_text(s->l_msg, s->last_alert);
-            } else {
+            } else if (s->scr != FA_SCR_APV) {
                 fa_start_typewriter(s);
             }
         }
@@ -693,7 +719,12 @@ static void fa_poll_bt_heap(AgentState *s, u32 now) {
 
 static void fa_exit_splash(AgentState *s) {
     if (s->scr != FA_SCR_SPLASH) return;
-    s->scr = FA_SCR_HOME;
+    if (s->has_apv) {
+        s->scr = FA_SCR_APV;
+        s->apv_shown_t = lv_tick_get();
+    } else {
+        s->scr = FA_SCR_HOME;
+    }
     fa_render(s);
 }
 
@@ -716,7 +747,46 @@ static void fa_click(lv_event_t *e) {
     else if (t == s->b_alert) {
         s->alert_flash = 0;
         fa_vib(s, FA_VIB_TAP);
-        fa_open_msg(s, "LAST ALERT", s->has_alert ? s->last_alert : "No alerts yet.");
+        if (s->has_apv) {
+            s->tw_active = 0;
+            s->scr = FA_SCR_APV;
+            s->apv_shown_t = lv_tick_get();
+            lv_label_set_text(s->l_apv_txt, s->apv_txt);
+            fa_render(s);
+        } else {
+            fa_open_msg(s, "LAST ALERT", s->has_alert ? s->last_alert : "No alerts yet.");
+        }
+    } else if (t == s->b_apv_yes || t == s->b_apv_no) {
+        if (s->await_ack || s->await_reply || !s->has_apv) {
+            fa_vib(s, FA_VIB_ERR);
+            return;
+        }
+        if ((u32)(lv_tick_get() - s->apv_shown_t) < 600u) {
+            return;
+        }
+        char dcmd[20];
+        u32 sent_id = s->apv_id;
+        if (fa_build_decision_cmd(dcmd, sizeof dcmd, t == s->b_apv_yes, sent_id) <= 0) {
+            fa_vib(s, FA_VIB_ERR);
+            return;
+        }
+        if (fa_send_cmd(s, 9, dcmd, 0)) {
+            u32 next_id = 0u;
+            const char *next_sum = 0;
+            s->has_apv = 0;
+            s->apv_id = 0;
+            if (fa_parse_approval(s->last_alert, &next_id, &next_sum) && next_id != sent_id) {
+                u32 nlen = 0u;
+                while (s->last_alert[nlen] && nlen + 1u < sizeof(s->apv_txt)) nlen++;
+                fa_copy_ascii(s->apv_txt, sizeof(s->apv_txt), (const u8 *)s->last_alert, nlen);
+                s->apv_id = next_id;
+                s->has_apv = 1;
+                s->alert_flash = 1;
+                lv_label_set_text(s->l_apv_txt, s->apv_txt);
+            }
+            s->scr = FA_SCR_HOME;
+            fa_render(s);
+        }
     } else if (t == s->card) {
         s->alert_flash = 0;
         s->err_flash = 0;
@@ -770,7 +840,7 @@ static void fa_click(lv_event_t *e) {
         fa_load_notices(s);
         fa_vib(s, FA_VIB_TAP);
         fa_render(s);
-    } else if (t == s->b_noti_back || t == s->b_ops_back || t == s->b_msg_back) {
+    } else if (t == s->b_noti_back || t == s->b_ops_back || t == s->b_msg_back || t == s->b_apv_back) {
         s->scr = FA_SCR_HOME;
         fa_vib(s, FA_VIB_TAP);
         fa_render(s);
@@ -1012,6 +1082,22 @@ static void *agent_create(lv_obj_t *root) {
     s->b_msg_back = mk_pill(s->ov_msg, 6, 332, 244, "BACK", 0, fa_click, s);
     set_bg_color(s->b_msg_back, C_FA_KEY);
     lv_obj_add_flag(s->ov_msg, FL_HIDDEN);
+
+    s->ov_apv = mk_box(root, 0, 0, SCREEN_W, SCREEN_H, 0, C_BLACK);
+    mk_text(s->ov_apv, 0, 10, SCREEN_W, FT_NAME, C_WARN, ALIGN_CENTER, "APPROVAL");
+    lv_obj_t *acard = mk_box(s->ov_apv, 6, 56, 244, 180, 18, C_FA_CARD);
+    lv_obj_clear_flag(acard, FL_CLICKABLE);
+    set_border_width(acard, 1);
+    fa_set_border_color(acard, C_WARN);
+    fa_set_border_opa(acard, 160);
+    s->l_apv_txt = mk_text(acard, 12, 12, 220, FT_SMALL, C_FA_ICE, ALIGN_LEFT, "");
+    s->b_apv_yes = mk_pill(s->ov_apv, 6, 248, 118, "YES", 0, fa_click, s);
+    set_bg_color(s->b_apv_yes, C_WARN);
+    s->b_apv_no  = mk_pill(s->ov_apv, 132, 248, 118, "NO", 0, fa_click, s);
+    set_bg_color(s->b_apv_no, C_FA_KEY);
+    s->b_apv_back = mk_pill(s->ov_apv, 6, 322, 244, "LATER", 0, fa_click, s);
+    set_bg_color(s->b_apv_back, C_FA_KEY);
+    lv_obj_add_flag(s->ov_apv, FL_HIDDEN);
 
     s->ov_kbd = mk_box(root, 0, 0, SCREEN_W, SCREEN_H, 0, C_BLACK);
     s->b_kb_back = mk_box(s->ov_kbd, 4, 4, 60, 40, 10, C_FA_KEY);

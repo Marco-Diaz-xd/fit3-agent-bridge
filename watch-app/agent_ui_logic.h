@@ -239,4 +239,43 @@ FA_UI_H u32 fa_vib_tick(FaVib *v, u32 now_ms) {
     return 0u;
 }
 
+#define FA_APV_ID_MAX 9999u
+
+/* Parse "APV#<1..9999>:<summary>" into id_out and summary_out (zero libc). */
+FA_UI_H int fa_parse_approval(const char *msg, u32 *id_out, const char **summary_out) {
+    if (!msg || !id_out || !summary_out) return 0;
+    if (msg[0] != 'A' || msg[1] != 'P' || msg[2] != 'V' || msg[3] != '#') return 0;
+    u32 i = 4u, val = 0u, digits = 0u;
+    while (msg[i] >= '0' && msg[i] <= '9') {
+        digits++;
+        if (digits > 4u) return 0;
+        val = val * 10u + (u32)(msg[i] - '0');
+        i++;
+    }
+    if (digits == 0u || val < 1u || val > FA_APV_ID_MAX || msg[i] != ':') return 0;
+    *id_out = val;
+    *summary_out = msg + i + 1u;
+    return 1;
+}
+
+/* Format "APPROVE:<id>" or "DENY:<id>" into out[cap] without snprintf. */
+FA_UI_H int fa_build_decision_cmd(char *out, u32 cap, int approve, u32 id) {
+    if (!out || cap < 14u || id < 1u || id > FA_APV_ID_MAX) return 0;
+    const char *pfx = approve ? "APPROVE:" : "DENY:";
+    u32 p = 0u;
+    while (pfx[p]) {
+        if (p + 1u >= cap) return 0;
+        out[p] = pfx[p];
+        p++;
+    }
+    char rev[6];
+    u32 n = 0u;
+    u32 v = id;
+    do { rev[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v && n < 5u);
+    if (p + n + 1u > cap) return 0;
+    while (n > 0u) out[p++] = rev[--n];
+    out[p] = 0;
+    return (int)p;
+}
+
 #endif

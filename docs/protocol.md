@@ -45,3 +45,8 @@ Testing against real HCI Bluetooth snoop captures (`btsnooz_hci.log`) on `SM-R39
   `body = [0x00, stream, 0x19, 0x19, fa_frame...]` (written with `WRITE_TYPE_DEFAULT` when `PROPERTY_WRITE` is set).
 
 `SapResyncDecoder` accepts the 4-byte header first and keeps a 2-byte `[L, L]` fallback for compatibility.
+
+## 3. Approval & Async Job Payloads
+- Watch → Phone (`FA1|q`): `ASK:<1..44 ASCII>`, `APPROVE:<1..9999>`, `DENY:<1..9999>`.
+- Phone → Watch (`FA1|r`): `JOB#<id> QUEUED` (returned immediately for async jobs), `APV#<id> APPROVED|DENIED|EXPIRED|NOT FOUND`, or sync command replies.
+- Phone → Watch (`FA1|p`): alerts (`kind: "alert"`), async agent replies (`kind: "job_reply"`), and wrist approval prompts (`kind: "approval"`, formatted strictly as `APV#<1..9999>:<summary <= 96 chars>` so the total stays `<= 105 B <= 128 B` and is never truncated mid-ID).

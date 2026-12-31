@@ -44,6 +44,22 @@ int main(void) {
     assert(fa_vib_start(&v, FA_VIB_ALERT, 2100) == 0u);
     assert(fa_vib_tick(&v, 2380) == 4u);
 
+    u32 aid = 0u;
+    const char *sum = 0;
+    assert(fa_parse_approval("APV#12:Deploy prod?", &aid, &sum) == 1);
+    assert(aid == 12u && strcmp(sum, "Deploy prod?") == 0);
+    assert(fa_parse_approval("APV#9999:OK", &aid, &sum) == 1 && aid == 9999u);
+    assert(fa_parse_approval("APV#0:Bad", &aid, &sum) == 0);
+    assert(fa_parse_approval("APV#10000:Bad", &aid, &sum) == 0);
+    assert(fa_parse_approval("APV#12 Bad", &aid, &sum) == 0);
+    assert(fa_parse_approval("ALT HOT 85C", &aid, &sum) == 0);
+
+    char dcmd[20];
+    assert(fa_build_decision_cmd(dcmd, sizeof dcmd, 1, 42u) == 10 && strcmp(dcmd, "APPROVE:42") == 0);
+    assert(fa_build_decision_cmd(dcmd, sizeof dcmd, 0, 9999u) == 9 && strcmp(dcmd, "DENY:9999") == 0);
+    assert(fa_build_decision_cmd(dcmd, sizeof dcmd, 1, 0u) == 0);
+    assert(fa_build_decision_cmd(dcmd, sizeof dcmd, 1, 10000u) == 0);
+
     printf("ALL AGENT UI LOGIC HOST TESTS PASSED\n");
     return 0;
 }

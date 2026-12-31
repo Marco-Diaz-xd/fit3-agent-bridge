@@ -27,7 +27,8 @@ python3 - <<PY
 import json
 cfg = json.load(open("$ROOT/config/config.example.json", encoding="utf-8"))
 assert cfg["server"]["host"] not in ("0.0.0.0", "::"), "wildcard host in example config"
-assert "ops" in cfg and "llm" in cfg and "alerts" in cfg
+assert "ops" in cfg and "agent" in cfg and "alerts" in cfg
+assert cfg["agent"]["adapter"] in ("webhook", "cli", "openai_chat")
 print("CONFIG_EXAMPLE_OK")
 PY
 

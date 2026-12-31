@@ -76,6 +76,13 @@ public final class TestAgentProto {
             check(AgentProto.isAllowedCmd(c), "allowed: " + c);
         }
         check(!AgentProto.isAllowedCmd("SYNC"), "SYNC removed");
+        check(AgentProto.isAllowedCmd("APPROVE:1"), "APPROVE:1 ok");
+        check(AgentProto.isAllowedCmd("APPROVE:9999"), "APPROVE:9999 ok");
+        check(AgentProto.isAllowedCmd("DENY:42"), "DENY:42 ok");
+        check(!AgentProto.isAllowedCmd("APPROVE:0"), "APPROVE:0 rejected");
+        check(!AgentProto.isAllowedCmd("APPROVE:10000"), "APPROVE:10000 rejected");
+        check(!AgentProto.isAllowedCmd("DENY:1a"), "DENY:1a rejected");
+        check(!AgentProto.isAllowedCmd("APPROVE:"), "empty APPROVE rejected");
         check(AgentProto.isAllowedCmd("ASK:" + "A".repeat(44)), "44-char ASK ok");
         check(!AgentProto.isAllowedCmd("ASK:" + "A".repeat(45)), "45-char ASK rejected");
         check(!AgentProto.isAllowedCmd("ASK:"), "empty ASK rejected");

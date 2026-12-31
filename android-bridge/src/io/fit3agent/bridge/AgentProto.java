@@ -35,10 +35,24 @@ public final class AgentProto {
             Arrays.asList("PING", "BAT", "STATUS", "HOST", "CRON", "CUSTOM")
     );
     public static final int ASK_MAX_LEN = 44;
+    public static final int APPROVAL_ID_MAX = 9999;
+
+    public static boolean isValidApprovalDigits(String s) {
+        if (s == null || s.isEmpty() || s.length() > 4) return false;
+        int val = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+            val = val * 10 + (c - '0');
+        }
+        return val >= 1 && val <= APPROVAL_ID_MAX;
+    }
 
     public static boolean isAllowedCmd(String cmd) {
         if (cmd == null) return false;
         if (ALLOWLIST.contains(cmd)) return true;
+        if (cmd.startsWith("APPROVE:")) return isValidApprovalDigits(cmd.substring(8));
+        if (cmd.startsWith("DENY:")) return isValidApprovalDigits(cmd.substring(5));
         if (cmd.startsWith("ASK:")) {
             String q = cmd.substring(4);
             if (q.trim().isEmpty() || q.length() > ASK_MAX_LEN) return false;
