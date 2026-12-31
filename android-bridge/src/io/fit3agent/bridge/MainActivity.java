@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
         root.addView(etUrl);
 
         root.addView(label("Bearer Token", "#8298C6", 12f));
-        etToken = input(BridgeConfig.getToken(this), "token from ~/.config/fit3-agent/token", true);
+        etToken = input(BridgeConfig.getToken(this), "Bearer token (from server token file)", true);
         root.addView(etToken);
 
         LinearLayout row1 = row();

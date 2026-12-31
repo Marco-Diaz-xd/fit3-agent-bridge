@@ -87,7 +87,7 @@ python3 server/agent_watch_server.py --config config/config.json
 - First start creates a primary Bearer token at `~/.config/fit3-agent/token` (`chmod 600`).
 - For least privilege, set `FIT3_AGENT_CALLBACK_TOKEN` (`>= 24` chars) in the environment for external agents: that token works on `/alerts`, `/jobs/*`, and `/approvals/*`, and is rejected (`401`) on `/cmd` and `/alerts/test`.
 - Set `"server.state_file": "~/.config/fit3-agent/state.json"` if you want job/approval counters and pending approvals to survive restarts.
-- Optional systemd user service: copy `server/agent-watch.service.example` to `~/.config/systemd/user/agent-watch.service`, edit paths, and run `systemctl --user enable --now agent-watch.service`.
+- Optional systemd user service: copy `server/agent-watch.service.example` to `~/.config/systemd/user/agent-watch.service`, edit paths, and run `systemctl --user enable --now agent-watch.service`. For the `cli` adapter, keep `Environment="HOME=%h"` and `PATH` (plus any agent-specific home dir via a `chmod 600` `EnvironmentFile=`), and raise `agent.cli.timeout_sec` if the CLI performs database integrity checks or migrations on startup.
 - Put loopback (`127.0.0.1:18765`) behind **HTTPS** (Cloudflare Tunnel, Tailscale Serve, Caddy, or Nginx) before exposing outside your LAN.
 
 ---
@@ -122,16 +122,17 @@ adb install -r android-bridge/agent-bridge.apk
 ## Step 4: Configure & Start (Important Boot Order!)
 
 1. Close **Fit3 Toolkit** after installing `agent.f3x`.
-2. Open **Fit3-App** (or **Galaxy Wearable**) **first** and wait until **Connected** (negotiates MTU `517`). Enable notification forwarding and allow **Agent Bridge**.
-3. Open **Agent Bridge**, grant Bluetooth + Notification permissions, and enter **Fit3 MAC**, **Server URL**, and **Primary Bearer Token**.
-4. Tap **SAVE**, **TEST SERVER** (`HTTP 200`), **START** (`READY`), then **TEST ALERT**.
-5. Open **Application Hub → Agent** on your Fit3 and test `STATUS`, `BAT`, `OPS`, `NOTIS`, and `ASK`.
+2. Open **Fit3-App** (or **Galaxy Wearable**) **first** and wait until **Connected** (negotiates MTU `517` requested / `512` negotiated, `status=0`). Enable notification forwarding and allow **Agent Bridge**.
+3. Disable battery optimization (**Unrestricted** / Doze whitelist) for **both** **Fit3-App** (or Galaxy Wearable) **and** **Agent Bridge** so Android does not kill notification forwarding in the background. Via ADB: `adb shell dumpsys deviceidle whitelist +io.github.yuriyurin.fit3companion` and `adb shell dumpsys deviceidle whitelist +io.fit3agent.bridge`.
+4. Open **Agent Bridge**, grant Bluetooth + Notification permissions, and enter **Fit3 MAC**, **Server URL**, and **Primary Bearer Token**.
+5. Tap **SAVE**, **TEST SERVER** (`HTTP 200`), **START** (`READY`), then **TEST ALERT**.
+6. Open **Application Hub → Agent** on your Fit3 and test `STATUS`, `BAT`, `OPS`, `NOTIS`, and `ASK`.
 
 ---
 
 ## Troubleshooting
 
-- **`Fit3-App` stuck in `Reconnecting in 60s...`**: Force-stop both Fit3-App and Agent Bridge, start **Fit3-App first**, wait for `Connected`, then start **Agent Bridge** (avoids ATT Error `0x04` on second Exchange MTU).
+- **`Fit3-App` stuck in `Reconnecting in 60s...` / notifications only show on the phone**: Force-stop both Fit3-App and Agent Bridge, start **Fit3-App first**, wait for `Connected`, then start **Agent Bridge** (avoids `onConfigureMTU status=4` / ATT Error `0x04` when the bridge connects first). Also confirm **both** apps are exempt from Android Doze/battery optimization.
 - **`No ACK. Check bridge.`**: Verify Agent Bridge shows `CONNECTED`, tap `RESET SEQ` after reinstalling `.f3x`, and verify the token.
 - **`JOB#N QUEUED` but no final reply**: Check `GET /jobs/N` with your Bearer token and inspect server stderr logs.
 - **`AGENT BUSY` (HTTP 429)**: Active jobs hit `agent.max_pending_jobs` (default `8`). Wait for jobs to finish or raise the cap carefully.

@@ -51,14 +51,14 @@ The Galaxy Fit3 has **no Wi-Fi and no IP stack**, only Bluetooth Low Energy (BLE
    ANDROID_SDK_ROOT=/path/to/android-sdk bash android-bridge/build_apk.sh
    adb install -r android-bridge/agent-bridge.apk
    ```
-4. **Boot order matters for notifications:**
-   Close Fit3 Toolkit, open **Fit3-App** (or Galaxy Wearable) **first** so it negotiates MTU `517`, and **then** tap **START** inside **Agent Bridge**.
+4. **Boot order & Android battery optimization matter for notifications:**
+   Close Fit3 Toolkit, open **Fit3-App** (or Galaxy Wearable) **first** so it negotiates MTU `517` (avoiding `onConfigureMTU status=4` / ATT Error `0x04`), and **then** tap **START** inside **Agent Bridge**. Set **both** apps to **Unrestricted / Doze whitelist** so Android does not kill notification forwarding.
 
 Full walkthrough, adapter examples, and troubleshooting: [docs/setup.md](docs/setup.md).
 
 ## Safety & Legal
 
 - **No sandbox on `.f3x`:** watch apps run native code in the firmware's address space. Read `watch-app/` before installing.
-- **Agent permissions are yours:** when using `webhook` or `cli`, connect a **restricted** agent profile/allowlist — never grant unrestricted root/destructive shell actions to a 44-character wrist prompt without explicit confirmation.
+- **Agent permissions are yours:** when using `webhook`, `cli`, or an `openai_chat` backend that exposes tools, connect a **restricted** agent profile/allowlist — never grant unrestricted root/destructive shell actions to a 44-character wrist prompt without explicit confirmation.
 - **Built-in hardening:** Bearer token + optional least-privilege callback token (blocked on `/cmd` and `/alerts/test`), CIDR allowlist, wildcard bind refusal, outbound link-local/metadata SSRF guard, bounded worker pool, `shell=False` CLI runner, and same-origin decision webhook enforcement. See [docs/security.md](docs/security.md).
 - Licensed under [Apache-2.0](LICENSE).

@@ -4,6 +4,11 @@ After=network-online.target
 
 [Service]
 Type=simple
+Environment="HOME=%h"
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+# If your `cli` adapter needs extra env vars (e.g. agent home dir) or secrets,
+# add an EnvironmentFile=%h/.config/fit3-agent/agent.env (chmod 600) and raise
+# agent.cli.timeout_sec in config.json if the CLI runs startup DB checks.
 WorkingDirectory=%h/fit3-agent-bridge
 ExecStart=/usr/bin/python3 %h/fit3-agent-bridge/server/agent_watch_server.py --config %h/fit3-agent-bridge/config/config.json
 Restart=on-failure

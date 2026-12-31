@@ -49,12 +49,12 @@ El Galaxy Fit3 **no tiene Wi-Fi ni stack IP propio**; solo Bluetooth Low Energy 
    ANDROID_SDK_ROOT=/ruta/a/android-sdk bash android-bridge/build_apk.sh
    adb install -r android-bridge/agent-bridge.apk
    ```
-4. **Orden de arranque recomendado (clave para las notificaciones):**
-   Tras instalar un `.f3x` o reiniciar el teléfono, cierra Fit3 Toolkit, abre **primero Fit3-App** (o Galaxy Wearable) para que negocie MTU `517`, y **después** pulsa **START** en **Agent Bridge**.
+4. **Orden de arranque y batería en Android (clave para las notificaciones):**
+   Tras instalar un `.f3x` o reiniciar el teléfono, cierra Fit3 Toolkit, abre **primero Fit3-App** (o Galaxy Wearable) para que negocie MTU `517` (evitando `onConfigureMTU status=4` / ATT Error `0x04`), y **después** pulsa **START** en **Agent Bridge**. Añade **ambas** apps a la lista de exclusión de ahorro de batería / **Doze** para que Android no detenga el reenvío al reloj.
 
 ## Seguridad y licencia
 
 - **Sin sandbox en `.f3x`:** revisa `watch-app/` antes de compilar o instalar.
-- **Permisos del agente:** en `webhook` o `cli`, conecta un perfil **restringido** (nunca root ni borrados destructivos sin aprobación).
+- **Permisos del agente:** en `webhook`, `cli` o un backend `openai_chat` con herramientas habilitadas, conecta un perfil **restringido** (nunca root ni borrados destructivos sin aprobación).
 - Detalles completos en [docs/security.md](docs/security.md), [docs/protocol.md](docs/protocol.md) y [docs/architecture.md](docs/architecture.md).
 - Licencia: [Apache-2.0](LICENSE).
